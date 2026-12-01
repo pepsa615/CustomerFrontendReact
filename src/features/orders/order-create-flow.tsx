@@ -10,6 +10,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { ApiError } from '../../api/client';
 import { AddressSearch } from '../../components/shared/address-search';
 import {
   Alert,
@@ -84,6 +85,7 @@ export function OrderCreateFlow({
   const [step, setStep] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [errorCode, setErrorCode] = useState('');
   const [order, setOrder] = useState<Order>();
   const [options, setOptions] = useState(fallbackOptions);
   const [selected, setSelected] = useState({
@@ -127,6 +129,7 @@ export function OrderCreateFlow({
       dimensionsCm: { length: 2, width: 3, height: 2 },
       handling: 'GENERAL',
       insuranceConsent: false,
+      declaredValue: 0,
     },
   });
   useEffect(() => {
@@ -201,6 +204,18 @@ export function OrderCreateFlow({
         scheduledAt:
           date && time ? new Date(`${date}T${time}`).toISOString() : undefined,
       };
+      if (interstate) {
+        setDetails((current) => ({
+          ...current,
+          deliveryType: 'interstate',
+          mobilityMethod: undefined,
+          pickup: { ...current.pickup, ...payload.pickup },
+          delivery: { ...current.delivery, ...payload.delivery },
+          parcel: { ...current.parcel, category: payload.parcel.category },
+        }));
+        setStep(1);
+        return;
+      }
       const quoted = await orderApi.quickQuote(token, payload);
       setOrder(quoted);
       setQuotedSignature(quoteSignature);
@@ -221,14 +236,36 @@ export function OrderCreateFlow({
     }
   }
   async function saveDetails() {
-    if (!order) return;
     setBusy(true);
     setError('');
     try {
+      if (!order && details.deliveryType === 'interstate') {
+        const quoted = await orderApi.quote(token, {
+          ...details,
+          scheduledAt:
+            date && time ? new Date(`${date}T${time}`).toISOString() : undefined,
+          returnOrder,
+          termsAccepted: true,
+          packageImageAssetId: quick.packageImageAssetId,
+        });
+        setOrder(quoted);
+        setStep(4);
+        return;
+      }
+      if (!order) return;
+      const parcel =
+        details.deliveryType === 'last_mile'
+          ? {
+              category: details.parcel.category,
+              description: details.parcel.description,
+              handling: details.parcel.handling,
+              insuranceConsent: details.parcel.insuranceConsent,
+            }
+          : details.parcel;
       const updated = await orderApi.updateDetails(token, order.id, {
         pickup: details.pickup,
         delivery: details.delivery,
-        parcel: details.parcel,
+        parcel,
         pickupLandmark: details.pickup.landmark,
         deliveryLandmark: details.delivery.landmark,
       });
@@ -246,6 +283,7 @@ export function OrderCreateFlow({
     if (!order) return;
     setBusy(true);
     setError('');
+    setErrorCode('');
     try {
       const paid = await orderApi.pay(
         token,
@@ -255,6 +293,7 @@ export function OrderCreateFlow({
       );
       navigate(`/app/orders/${paid.id}`);
     } catch (cause) {
+      setErrorCode(cause instanceof ApiError ? cause.code : '');
       setError(cause instanceof Error ? cause.message : 'Payment failed');
     } finally {
       setBusy(false);
@@ -269,6 +308,11 @@ export function OrderCreateFlow({
         onBack={step ? () => setStep((value) => value - 1) : onClose}
       />
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {errorCode === 'IDENTITY_VERIFICATION_REQUIRED' ? (
+        <Button variant="secondary" onClick={() => navigate('/app/kyc')}>
+          Verify identity to continue
+        </Button>
+      ) : null}
       {step === 0 ? (
         <Card className="grid gap-5 rounded-3xl border-0 p-0 shadow-none">
           <AddressField
@@ -370,9 +414,10 @@ export function OrderCreateFlow({
           </div>
           {interstate ? (
             <Alert>
-              Interstate delivery detected. Vehicle selection is not required.
+              Interstate delivery detected. Add the item information before
+              receiving your quote.
             </Alert>
-          ) : (
+          ) : selected.pickup && selected.delivery && quick.parcel.category ? (
             <VehiclePicker
               value={quick.mobilityMethod ?? ''}
               vehicles={
@@ -383,6 +428,8 @@ export function OrderCreateFlow({
                 setQuick({ ...quick, mobilityMethod })
               }
             />
+          ) : (
+            <Alert>Select pickup, delivery, and item category to see vehicles.</Alert>
           )}
           <label className="grid gap-1">
             <span className="flex items-center gap-3 text-primary">
@@ -417,7 +464,7 @@ export function OrderCreateFlow({
               loading={busy}
               onClick={() => void getQuote()}
             >
-              Get quote
+              {interstate ? 'Continue' : 'Get quote'}
             </Button>
           )}
         </Card>
@@ -427,6 +474,7 @@ export function OrderCreateFlow({
           label="Pickup Details"
           nameLabel="Sender Name"
           place={details.pickup}
+          otherPhone={details.delivery.contact.phone}
           onChange={(pickup) => setDetails({ ...details, pickup })}
           onBack={() => setStep(0)}
           onNext={() => setStep(2)}
@@ -437,6 +485,7 @@ export function OrderCreateFlow({
           label="Delivery Details"
           nameLabel="Receiver Name"
           place={details.delivery}
+          otherPhone={details.pickup.contact.phone}
           onChange={(delivery) => setDetails({ ...details, delivery })}
           onBack={() => setStep(1)}
           onNext={() => setStep(3)}
@@ -471,24 +520,26 @@ export function OrderCreateFlow({
               }
             />
           </FormField>
-          <FormField label="Dimension (L × W × H)">
-            <Input
-              value={`${details.parcel.dimensionsCm?.length ?? 2} x ${details.parcel.dimensionsCm?.width ?? 3} x ${details.parcel.dimensionsCm?.height ?? 2}`}
-              onChange={(e) => {
-                const [length, width, height] = e.target.value
-                  .split(/x/i)
-                  .map(Number);
-                if (length && width && height)
-                  setDetails({
-                    ...details,
-                    parcel: {
-                      ...details.parcel,
-                      dimensionsCm: { length, width, height },
-                    },
-                  });
-              }}
-            />
-          </FormField>
+          {details.deliveryType === 'interstate' ? (
+            <FormField label="Dimension (L × W × H)" required>
+              <Input
+                value={`${details.parcel.dimensionsCm?.length ?? ''} x ${details.parcel.dimensionsCm?.width ?? ''} x ${details.parcel.dimensionsCm?.height ?? ''}`}
+                onChange={(e) => {
+                  const [length, width, height] = e.target.value
+                    .split(/x/i)
+                    .map(Number);
+                  if (length && width && height)
+                    setDetails({
+                      ...details,
+                      parcel: {
+                        ...details.parcel,
+                        dimensionsCm: { length, width, height },
+                      },
+                    });
+                }}
+              />
+            </FormField>
+          ) : null}
           <FormField label="Handling" required>
             <Select
               value={details.parcel.handling}
@@ -504,6 +555,24 @@ export function OrderCreateFlow({
               ))}
             </Select>
           </FormField>
+          {details.deliveryType === 'interstate' ? (
+            <FormField label="Declared value (NGN)">
+              <Input
+                inputMode="decimal"
+                min={0}
+                value={String(details.parcel.declaredValue ?? 0)}
+                onChange={(e) =>
+                  setDetails({
+                    ...details,
+                    parcel: {
+                      ...details.parcel,
+                      declaredValue: Math.max(0, Number(e.target.value)),
+                    },
+                  })
+                }
+              />
+            </FormField>
+          ) : null}
           <label className="flex items-start gap-3">
             <Checkbox
               checked={details.parcel.insuranceConsent}
@@ -700,6 +769,7 @@ function ContactScreen({
   label,
   nameLabel,
   place,
+  otherPhone,
   onChange,
   onBack,
   onNext,
@@ -707,17 +777,32 @@ function ContactScreen({
   label: string;
   nameLabel: string;
   place: QuoteInput['pickup'];
+  otherPhone: string;
   onChange: (place: QuoteInput['pickup']) => void;
   onBack: () => void;
   onNext: () => void;
 }) {
-  const ready = place.contact.name.trim() && place.contact.phone.trim();
+  const normalizePhone = (value: string) => value.replace(/\D/g, '').replace(/^234/, '0');
+  const samePhone = Boolean(
+    place.contact.phone.trim() &&
+      otherPhone.trim() &&
+      normalizePhone(place.contact.phone) === normalizePhone(otherPhone),
+  );
+  const ready = place.contact.name.trim() && place.contact.phone.trim() && !samePhone;
   return (
     <Card className="grid gap-5 rounded-3xl">
       <h2 className="text-xl font-bold">{label}</h2>
       <FormField label="Full Address">
-        <Input value={place.address} readOnly />
+        <Input
+          value={place.address}
+          onChange={(e) => onChange({ ...place, address: e.target.value })}
+        />
       </FormField>
+      {samePhone ? (
+        <Alert tone="danger">
+          Pickup and delivery phone numbers must be different.
+        </Alert>
+      ) : null}
       <FormField label={nameLabel} required>
         <Input
           value={place.contact.name}

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import { MapPin } from 'lucide-react';
+import { LocateFixed, MapPin } from 'lucide-react';
 import { apiRequest } from '../../api/client';
 import { Input } from '../ui';
 
@@ -37,6 +37,41 @@ export function AddressSearch({
   const [selectedValue, setSelectedValue] = useState(value);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  async function useCurrentLocation() {
+    if (!navigator.geolocation) {
+      setError('Current location is not supported by this browser.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const position = await new Promise<GeolocationPosition>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 15_000,
+          maximumAge: 30_000,
+        }),
+      );
+      const address = await apiRequest<SelectedAddress>(
+        `/reference/places/reverse?latitude=${encodeURIComponent(position.coords.latitude)}&longitude=${encodeURIComponent(position.coords.longitude)}`,
+      );
+      setSelectedValue(address.formattedAddress);
+      onChange(address.formattedAddress);
+      onSelect(address);
+      setSuggestions([]);
+    } catch (reason) {
+      setError(
+        typeof reason === 'object' && reason !== null && 'code' in reason && reason.code === 1
+          ? 'Location permission was denied. Search for the address instead.'
+          : reason instanceof Error
+            ? reason.message
+            : 'Could not determine your current location.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (value === selectedValue || value.trim().length < 3) {
@@ -142,6 +177,15 @@ export function AddressSearch({
         </p>
       ) : null}
       {error ? <p className="mt-1 text-xs text-danger">{error}</p> : null}
+      <button
+        type="button"
+        className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-primary disabled:opacity-50"
+        disabled={busy}
+        onClick={() => void useCurrentLocation()}
+      >
+        <LocateFixed size={16} aria-hidden />
+        Use my current location
+      </button>
     </div>
   );
 }

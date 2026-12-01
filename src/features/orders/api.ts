@@ -27,6 +27,7 @@ export type Order = {
     name?: string;
     handling?: string;
     insuranceConsent?: boolean;
+    declaredValue?: number;
     weightKg?: number;
     dimensionsCm?: { length: number; width: number; height: number };
   };
@@ -61,7 +62,12 @@ export type QuoteInput = {
     dimensionsCm?: { length: number; width: number; height: number };
     handling: string;
     insuranceConsent?: boolean;
+    declaredValue?: number;
   };
+  scheduledAt?: string;
+  returnOrder?: boolean;
+  termsAccepted?: true;
+  packageImageAssetId?: string;
 };
 export type QuickQuoteInput = {
   /** @deprecated Delivery type is inferred by the server. */

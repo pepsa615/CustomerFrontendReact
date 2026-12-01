@@ -1544,6 +1544,7 @@ export interface components {
                 weightKg?: number;
                 handling: string;
                 insuranceConsent?: boolean;
+                declaredValue?: number;
                 dimensionsCm?: {
                     length: number;
                     width: number;
@@ -1611,6 +1612,7 @@ export interface components {
                 name?: string;
                 handling?: string;
                 insuranceConsent?: boolean;
+                declaredValue?: number;
                 weightKg?: number;
                 dimensionsCm?: {
                     length?: number;
