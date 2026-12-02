@@ -38,7 +38,7 @@ export function AddressSearch({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  async function useCurrentLocation() {
+  async function locateCurrentAddress() {
     if (!navigator.geolocation) {
       setError('Current location is not supported by this browser.');
       return;
@@ -181,7 +181,7 @@ export function AddressSearch({
         type="button"
         className="mt-2 inline-flex items-center gap-2 text-sm font-semibold text-primary disabled:opacity-50"
         disabled={busy}
-        onClick={() => void useCurrentLocation()}
+        onClick={() => void locateCurrentAddress()}
       >
         <LocateFixed size={16} aria-hidden />
         Use my current location

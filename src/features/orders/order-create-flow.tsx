@@ -640,7 +640,6 @@ export function OrderCreateFlow({
 }
 function AddressField({
   label,
-  kind,
   value,
   onChange,
   onSelect,
@@ -659,18 +658,12 @@ function AddressField({
 }) {
   return (
     <FormField label={label} required>
-      <div className="relative">
-        <MapPin
-          className={`absolute left-4 top-1/2 z-10 -translate-y-1/2 ${kind === 'pickup' ? 'text-primary' : 'text-success'}`}
-          size={20}
-        />
-        <AddressSearch
-          value={value}
-          onChange={onChange}
-          onSelect={onSelect}
-          placeholder="Search Google address"
-        />
-      </div>
+      <AddressSearch
+        value={value}
+        onChange={onChange}
+        onSelect={onSelect}
+        placeholder="Search Google address"
+      />
     </FormField>
   );
 }
