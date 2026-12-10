@@ -20,6 +20,8 @@ export const router = createBrowserRouter([
       { index: true, element: <Navigate to="login" replace /> },
       { path: 'login', lazy: () => import('../pages/login-page') },
       { path: 'sign-up', lazy: () => import('../pages/sign-up-page') },
+      { path: 'invite/:code', lazy: () => import('../pages/invite-page') },
+      { path: 'campaign/Pepsa40350395', lazy: () => import('../pages/campaign-page') },
       {
         path: 'verify-email',
         lazy: () => import('../pages/verify-email-page'),
@@ -84,6 +86,7 @@ export const router = createBrowserRouter([
         lazy: () => import('../pages/sessions-page'),
       },
       { path: 'settings', lazy: () => import('../pages/settings-page') },
+      
       {
         path: 'settings/:section',
         lazy: () => import('../pages/settings-page'),

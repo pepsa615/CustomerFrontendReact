@@ -5,6 +5,7 @@ import { settingsApi, type AccountProfile } from './api';
 import { SettingsHome } from './settings-home';
 import { SettingsShell } from './settings-shell';
 import { SettingsMenuGroup, SettingsMenuRow } from './settings-menu';
+import { ReferralsSection } from './refferals-section';
 import {
   AboutSection,
   AddressSection,
@@ -17,7 +18,7 @@ import {
   PaymentHubSection,
   PersonalSection,
   PreferencesSection,
-  ReferralsSection,
+  // ReferralsSection,
   SecurityHubSection,
   SupportSection,
 } from './settings-sections';
@@ -104,7 +105,7 @@ export function SettingsWorkspace() {
       ) : section === 'preferences' ? (
         <PreferencesSection />
       ) : section === 'referrals' ? (
-        <ReferralsSection profile={profile} />
+        <ReferralsSection token={token} />
       ) : section === 'security' ? (
         <SecurityHubSection />
       ) : section === 'password' ? (

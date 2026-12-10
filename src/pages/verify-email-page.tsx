@@ -98,7 +98,7 @@ export function Component() {
       <SuccessSheet
         open={successOpen}
         title="OTP Verification successful"
-        onContinue={() => navigate('/auth/setup/phone', { replace: true })}
+        onContinue={() => navigate('/auth/login', { replace: true })}
       />
     </>
   );
