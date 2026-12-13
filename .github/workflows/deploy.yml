@@ -43,18 +43,18 @@ jobs:
             -o ConnectTimeout=30 \
             -o StrictHostKeyChecking=accept-new \
             "$DEPLOY_USER@$DEPLOY_HOST" bash -s -- "$TARGET_ENV" <<'CUSTOMER_FRONTEND_DEPLOY'
-            set -euo pipefail
-            trap 'status=$?; echo "Customer frontend deploy failed at line ${LINENO} (status ${status})" >&2; exit "${status}"' ERR
-            target_env="$1"
-            if [ "$target_env" = "production" ]; then
-              deploy_root="${HOME}/var/www/customer-frontend-production"
-              branch=main
-            else
-              deploy_root="${HOME}/var/www/customer-frontend-staging"
-              branch=staging
-            fi
-            cd "$deploy_root"
-            git fetch origin "$branch"
-            git reset --hard "origin/$branch"
-            PEPSA_STATIC_ROOT="$deploy_root" bash deploy/scripts/remote-deploy.sh
-            CUSTOMER_FRONTEND_DEPLOY
+          set -euo pipefail
+          trap 'status=$?; echo "Customer frontend deploy failed at line ${LINENO} (status ${status})" >&2; exit "${status}"' ERR
+          target_env="$1"
+          if [ "$target_env" = "production" ]; then
+            deploy_root="${HOME}/var/www/customer-frontend-production"
+            branch=main
+          else
+            deploy_root="${HOME}/var/www/customer-frontend-staging"
+            branch=staging
+          fi
+          cd "$deploy_root"
+          git fetch origin "$branch"
+          git reset --hard "origin/$branch"
+          PEPSA_STATIC_ROOT="$deploy_root" bash deploy/scripts/remote-deploy.sh
+          CUSTOMER_FRONTEND_DEPLOY
