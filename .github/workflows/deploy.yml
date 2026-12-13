@@ -19,7 +19,9 @@ jobs:
     runs-on: ubuntu-latest
     environment: ${{ (github.ref == 'refs/heads/main' || inputs.environment == 'production') && 'production' || 'staging' }}
     concurrency:
-      group: deploy-customer-frontend-${{ (github.ref == 'refs/heads/main' || inputs.environment == 'production') && 'production' || 'staging' }}
+      # Both lanes build on the same VPS. Serialize them to avoid exhausting
+      # SSH/CPU resources when main and staging are promoted together.
+      group: deploy-customer-frontend
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
