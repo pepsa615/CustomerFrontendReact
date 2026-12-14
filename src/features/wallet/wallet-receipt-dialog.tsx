@@ -11,12 +11,14 @@ export function WalletReceiptDialog({
   transaction: WalletTransaction | null;
   onClose: () => void;
 }) {
+  const counterpartyLabel =
+    transaction?.type.toUpperCase() === 'FUNDING' ? 'Depositor' : 'Recipient';
   const printable = useMemo(
     () =>
       transaction
-        ? `<html><body style="font-family:Arial;padding:40px"><h1>Receipt</h1><h2>${label(transaction.type)}</h2><p style="font-size:32px">${money(transaction.amount)}</p><hr/><p>Reference: ${transaction.reference}</p><p>Status: ${label(transaction.status)}</p><p>Date: ${new Date(transaction.createdAt).toLocaleString()}</p><p>Recipient: ${transaction.counterpartyName ?? '-'}</p></body></html>`
+        ? `<html><body style="font-family:Arial;padding:40px"><h1>Receipt</h1><h2>${label(transaction.type)}</h2><p style="font-size:32px">${money(transaction.amount)}</p><hr/><p>Reference: ${transaction.reference}</p><p>Status: ${label(transaction.status)}</p><p>Date: ${new Date(transaction.createdAt).toLocaleString()}</p><p>${counterpartyLabel}: ${transaction.counterpartyName ?? '-'}</p></body></html>`
         : '',
-    [transaction],
+    [counterpartyLabel, transaction],
   );
   return (
     <Dialog
@@ -39,7 +41,7 @@ export function WalletReceiptDialog({
               <dd className="break-all font-medium">{transaction.reference}</dd>
             </div>
             <div>
-              <dt className="text-muted">Recipient</dt>
+              <dt className="text-muted">{counterpartyLabel}</dt>
               <dd>{transaction.counterpartyName ?? '-'}</dd>
             </div>
             <div>
