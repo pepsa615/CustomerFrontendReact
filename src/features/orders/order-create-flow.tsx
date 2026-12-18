@@ -21,6 +21,7 @@ import {
   Input,
   Select,
 } from '../../components/ui';
+import { walletApi } from '../wallet/api';
 import {
   formatMoney,
   orderApi,
@@ -98,6 +99,11 @@ export function OrderCreateFlow({
   const [returnOrder, setReturnOrder] = useState(false);
   const [photoName, setPhotoName] = useState('');
   const [pin, setPin] = useState('');
+  const [useCredits, setUseCredits] = useState(false);
+  const [credits, setCredits] = useState<{
+    points: number;
+    rate: number;
+  } | null>(null);
   const [quotedSignature, setQuotedSignature] = useState('');
   const [quick, setQuick] = useState<QuickQuoteInput>({
     mobilityMethod: initialRoute?.mobilityMethod ?? 'motorcycle',
@@ -147,6 +153,21 @@ export function OrderCreateFlow({
         });
       })
       .catch(() => undefined);
+  }, [token]);
+  useEffect(() => {
+    void walletApi
+      .loyalty(token)
+      .then((loyalty) => {
+        if (loyalty.enabled && loyalty.points > 0) {
+          setCredits({
+            points: loyalty.points,
+            rate: loyalty.pointsToNgnRate ?? 1,
+          });
+        } else {
+          setCredits(null);
+        }
+      })
+      .catch(() => setCredits(null));
   }, [token]);
   const interstate = useMemo(
     () =>
@@ -285,11 +306,17 @@ export function OrderCreateFlow({
     setError('');
     setErrorCode('');
     try {
+      const rate = Math.max(credits?.rate ?? 1, 0.0001);
+      const creditsPoints =
+        useCredits && credits
+          ? Math.min(credits.points, Math.floor(Number(order.amount) / rate))
+          : 0;
       const paid = await orderApi.pay(
         token,
         order.id,
         pin,
         crypto.randomUUID(),
+        creditsPoints > 0 ? { creditsPoints } : undefined,
       );
       navigate(`/app/orders/${paid.id}`);
     } catch (cause) {
@@ -612,8 +639,31 @@ export function OrderCreateFlow({
         <Card className="grid gap-5 rounded-3xl text-center">
           <p className="text-sm text-muted">Delivery Fee</p>
           <p className="text-4xl font-bold text-primary">
-            {formatMoney(order.amount)}
+            {formatMoney({
+              currency: order.amount.currency,
+              minorUnits: Math.max(
+                0,
+                order.amount.minorUnits -
+                  (useCredits && credits
+                    ? Math.min(
+                        credits.points,
+                        Math.floor(order.amount.minorUnits / Math.max(credits.rate, 0.0001)),
+                      ) * credits.rate
+                    : 0),
+              ),
+            })}
           </p>
+          {credits && credits.points > 0 ? (
+            <label className="flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left text-sm">
+              <span>
+                Use Pepsa Credits ({credits.points} pts · not withdrawable)
+              </span>
+              <Checkbox
+                checked={useCredits}
+                onChange={(e) => setUseCredits(e.target.checked)}
+              />
+            </label>
+          ) : null}
           <FormField label="Transaction PIN" required>
             <Input
               type="password"

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Bike,
   Box,
@@ -15,11 +15,13 @@ import {
 import {
   Alert,
   Button,
+  Checkbox,
   Dialog,
   FormField,
   Input,
   Textarea,
 } from '../../components/ui';
+import { walletApi } from '../wallet/api';
 import { formatMoney, orderApi, type Order } from './api';
 import { orderStatusLabel } from './order-status';
 
@@ -51,10 +53,30 @@ export function DeliveryRecordView({
   >(null);
   const [code, setCode] = useState('');
   const [pin, setPin] = useState('');
+  const [useCredits, setUseCredits] = useState(false);
+  const [credits, setCredits] = useState<{ points: number; rate: number } | null>(
+    null,
+  );
   const [description, setDescription] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const isPayable = order.status === 'QUOTED' && order.orderKind === 'STANDARD';
+  useEffect(() => {
+    if (!isPayable) return;
+    void walletApi
+      .loyalty(token)
+      .then((loyalty) => {
+        if (loyalty.enabled && loyalty.points > 0) {
+          setCredits({
+            points: loyalty.points,
+            rate: loyalty.pointsToNgnRate ?? 1,
+          });
+        } else {
+          setCredits(null);
+        }
+      })
+      .catch(() => setCredits(null));
+  }, [token, isPayable]);
   const isPending = order.status === 'PENDING';
   const hasDispatcher = ['PAIRED', 'PICKUP', 'IN_TRANSIT'].includes(
     order.status,
@@ -292,6 +314,17 @@ export function DeliveryRecordView({
         title="Pay for order"
         onClose={() => setDialog(null)}
       >
+        {credits && credits.points > 0 ? (
+          <label className="mb-3 flex items-center justify-between gap-3 text-sm">
+            <span>
+              Use Pepsa Credits ({credits.points} pts · not withdrawable)
+            </span>
+            <Checkbox
+              checked={useCredits}
+              onChange={(e) => setUseCredits(e.target.checked)}
+            />
+          </label>
+        ) : null}
         <FormField label="Transaction PIN">
           <Input
             type="password"
@@ -307,12 +340,27 @@ export function DeliveryRecordView({
           className="mt-4 w-full"
           disabled={pin.length !== 4}
           loading={busy}
-          onClick={() =>
+          onClick={() => {
+            const rate = Math.max(credits?.rate ?? 1, 0.0001);
+            const creditsPoints =
+              useCredits && credits
+                ? Math.min(
+                    credits.points,
+                    Math.floor(Number(order.amount) / rate),
+                  )
+                : 0;
             void run(
-              () => orderApi.pay(token, order.id, pin, crypto.randomUUID()),
+              () =>
+                orderApi.pay(
+                  token,
+                  order.id,
+                  pin,
+                  crypto.randomUUID(),
+                  creditsPoints > 0 ? { creditsPoints } : undefined,
+                ),
               'Payment successful.',
-            )
-          }
+            );
+          }}
         >
           Pay {formatMoney(order.amount)}
         </Button>

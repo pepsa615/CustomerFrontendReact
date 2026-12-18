@@ -40,8 +40,13 @@ export function WalletWorkspace() {
   });
 
   const refresh = () => {
-    void client.invalidateQueries({ queryKey: ['wallet'] });
-    void client.invalidateQueries({ queryKey: ['wallet-transactions'] });
+    // Invalidate and immediately refetch active wallet views so a successful
+    // deposit/transfer is reflected without requiring a full-page reload.
+    void client.refetchQueries({ queryKey: ['wallet'], type: 'active' });
+    void client.refetchQueries({
+      queryKey: ['wallet-transactions'],
+      type: 'active',
+    });
   };
 
   const onPaymentSuccess = () => {

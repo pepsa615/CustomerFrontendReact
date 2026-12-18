@@ -54,6 +54,7 @@ export type WalletLoyalty = {
   enabled: boolean;
   points: number;
   discountNaira: number;
+  pointsToNgnRate?: number;
   label: string;
 };
 

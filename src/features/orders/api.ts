@@ -162,11 +162,22 @@ export const orderApi = {
       headers: auth(token),
       body: JSON.stringify({ code }),
     }),
-  pay: (token: string, id: string, pin: string, key: string) =>
+  pay: (
+    token: string,
+    id: string,
+    pin: string,
+    key: string,
+    opts?: { creditsPoints?: number },
+  ) =>
     apiRequest<Order>(`/orders/${encodeURIComponent(id)}/pay`, {
       method: 'POST',
       headers: { ...auth(token), 'Idempotency-Key': key },
-      body: JSON.stringify({ pin }),
+      body: JSON.stringify({
+        pin,
+        ...(opts?.creditsPoints && opts.creditsPoints > 0
+          ? { creditsPoints: opts.creditsPoints }
+          : {}),
+      }),
     }),
   cancel: (token: string, id: string, reason: string, key: string) =>
     apiRequest<Order>(`/orders/${encodeURIComponent(id)}/cancel`, {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Alert,
@@ -11,6 +11,7 @@ import {
   Select,
 } from '../../components/ui';
 import { apiRequest } from '../../api/client';
+import { settingsApi } from '../settings/api';
 import { AuthStepLayout } from './auth-step-layout';
 import { normalizeNgPhone, PhoneField } from './phone-field';
 
@@ -19,6 +20,21 @@ const maximumBirthDate = (() => {
   value.setFullYear(value.getFullYear() - 18);
   return value.toISOString().slice(0, 10);
 })();
+
+function codeIssueMessage(reason?: string) {
+  switch (reason) {
+    case 'disabled':
+      return 'The referral program is currently paused.';
+    case 'not_started':
+      return 'This referral program has not started yet.';
+    case 'ended':
+      return 'This referral offer has ended.';
+    case 'cap_reached':
+      return 'Referral rewards are fully issued for now.';
+    default:
+      return 'This code is invalid or no longer available.';
+  }
+}
 
 export function SignUpForm({
   initialReferralCode = '',
@@ -32,14 +48,60 @@ export function SignUpForm({
   const [phoneLocal, setPhoneLocal] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [referralCode, setReferralCode] = useState(initialReferralCode);
+  const [codeHint, setCodeHint] = useState('');
+  const [codeError, setCodeError] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const code = referralCode.trim();
+    if (!code) {
+      setCodeHint('');
+      setCodeError('');
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void settingsApi
+        .validateCode(code)
+        .then((result) => {
+          if (cancelled) return;
+          if (!result.valid) {
+            setCodeHint('');
+            setCodeError(codeIssueMessage('reason' in result ? result.reason : undefined));
+          } else {
+            setCodeError('');
+            setCodeHint(
+              result.type === 'company'
+                ? `Promo code applied · ${result.bonusAmount} Pepsa Credits on verify`
+                : 'Referral code looks good',
+            );
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setCodeHint('');
+            setCodeError('Could not check this code right now.');
+          }
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [referralCode]);
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     if (password !== confirmPassword) {
       setError('Passwords do not match');
+      return;
+    }
+    const code = referralCode.trim();
+    if (code && codeError) {
+      setError(codeError);
       return;
     }
     setLoading(true);
@@ -56,7 +118,7 @@ export function SignUpForm({
             email: data.get('email'),
             dob: data.get('dob'),
             gender: data.get('gender'),
-            referralCode: String(data.get('referral') ?? '').trim() || undefined,
+            referralCode: code || undefined,
             password,
             termsAccepted: data.get('termsAccepted') === 'on',
             privacyAccepted: data.get('privacyAccepted') === 'on',
@@ -85,7 +147,6 @@ export function SignUpForm({
           : 'Create an account to get started.'
       }
     >
-      
       <form className="grid gap-4" onSubmit={submit}>
         {error ? <Alert tone="danger">{error}</Alert> : null}
         <div className="grid grid-cols-2 gap-3 sm:gap-4">
@@ -141,12 +202,18 @@ export function SignUpForm({
         </div>
         <FormField
           label="Referral code (optional)"
-          hint={invited ? 'Added from your invite link' : undefined}
+          error={codeError || undefined}
+          hint={
+            codeError
+              ? undefined
+              : codeHint || (invited ? 'Added from your invite link' : undefined)
+          }
         >
           <Input
             name="referral"
             placeholder="eg; john1236"
-            defaultValue={initialReferralCode}
+            value={referralCode}
+            onChange={(event) => setReferralCode(event.target.value)}
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}

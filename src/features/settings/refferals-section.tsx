@@ -85,6 +85,9 @@ function ProgressCell({
   referral: ReferralItem;
   currency: string;
 }) {
+  if (!referral.progress) {
+    return <span className="text-xs text-muted">Signup bonus</span>;
+  }
   const { spent, required } = referral.progress;
   const percent =
     referral.status === 'completed'
@@ -104,10 +107,25 @@ function ProgressCell({
         <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
       </div>
       <p className="mt-1 text-xs text-muted">
-        {formatMoney(spent || 0, currency)} / {formatMoney(required  || 0, currency)}
+        {formatMoney(spent || 0, currency)} / {formatMoney(required || 0, currency)}
       </p>
     </div>
   );
+}
+
+function codeIssueMessage(reason?: string) {
+  switch (reason) {
+    case 'disabled':
+      return 'The referral program is currently paused.';
+    case 'not_started':
+      return 'This referral program has not started yet.';
+    case 'ended':
+      return 'This referral offer has ended.';
+    case 'cap_reached':
+      return 'Referral rewards are fully issued for now.';
+    default:
+      return 'This code is invalid or no longer available.';
+  }
 }
 
 export function ReferralsSection({ token }: { token: string }) {
@@ -126,9 +144,12 @@ export function ReferralsSection({ token }: { token: string }) {
 
   const data = query.data;
   const summary = data?.summary;
+  const credits = data?.credits;
+  const program = data?.program;
   const currency = summary?.currency ?? 'NGN';
   const code = data?.referralCode ?? '';
   const hasNext = Boolean(data?.nextCursor);
+  const rate = program?.pointsToNgnRate ?? credits?.pointsToNgnRate ?? 1;
 
   function next() {
     const cursor = data?.nextCursor;
@@ -151,9 +172,16 @@ export function ReferralsSection({ token }: { token: string }) {
           <Card className="bg-gradient-to-br from-primary to-primary/85 text-primary-foreground">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-sm opacity-90">Total earned</p>
+                <p className="text-sm opacity-90">Pepsa Credits balance</p>
                 <p className="mt-1 text-3xl font-black">
-                  {summary ? formatMoney(summary.totalEarnings, currency) : '—'}
+                  {credits
+                    ? `${credits.availablePoints.toLocaleString()} pts`
+                    : '—'}
+                </p>
+                <p className="mt-1 text-sm opacity-90">
+                  {credits
+                    ? `${formatMoney(credits.availableNgn, currency)} · ${rate} pt = ₦${rate}`
+                    : null}
                 </p>
               </div>
               <Button
@@ -165,7 +193,10 @@ export function ReferralsSection({ token }: { token: string }) {
                 Rules
               </Button>
             </div>
-            <div className="mt-6 grid grid-cols-2 gap-3 border-t border-white/25 pt-4 text-sm sm:grid-cols-4">
+            <div className="mt-4 rounded-xl bg-white/10 px-3 py-2 text-xs">
+              Credits are for Pepsa orders and airtime/data only — not withdrawable cash.
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/25 pt-4 text-sm sm:grid-cols-4">
               {stats.map(([name, value]) => (
                 <div key={name}>
                   <p className="opacity-80">{name}</p>
@@ -173,18 +204,25 @@ export function ReferralsSection({ token }: { token: string }) {
                 </div>
               ))}
             </div>
+            <p className="mt-4 text-sm opacity-90">
+              Lifetime earned:{' '}
+              {summary
+                ? `${summary.totalEarningsPoints.toLocaleString()} pts (${formatMoney(summary.totalEarningsNgn, currency)})`
+                : '—'}
+            </p>
           </Card>
 
           <Card>
-            <h2 className="font-bold text-primary">Invite friends to Pepsa, earn rewards</h2>
+            <h2 className="font-bold text-primary">Invite friends to Pepsa, earn credits</h2>
             <p className="mt-2 text-sm text-muted">
-              Share your link. You earn a reward when a friend you invite completes the
-              qualifying spend.
+              Share your link. You earn Pepsa Credits when a friend verifies and reaches the
+              qualifying spend
+              {program ? ` (₦${program.thresholdNgn.toLocaleString()})` : ''}.
+              Reward: {program?.rewardPoints ?? '—'} pts each.
             </p>
             <div className="mt-5 grid gap-3">
-               
-              <CopyLinkButton   text={code ? referralLinks.invite(code) : ''}>
-                Copy link 2
+              <CopyLinkButton text={code ? referralLinks.invite(code) : ''}>
+                Copy invite link
               </CopyLinkButton>
               {code ? (
                 <p className="text-center text-xs text-muted">
@@ -238,7 +276,10 @@ export function ReferralsSection({ token }: { token: string }) {
                           <ProgressCell referral={r} currency={currency} />
                         </td>
                         <td className="py-3 pr-4 text-right font-semibold">
-                          {formatMoney(r.amount, currency)}
+                          {r.amountPoints.toLocaleString()} pts
+                          <span className="mt-0.5 block text-xs font-normal text-muted">
+                            {formatMoney(r.amountNgn, currency)}
+                          </span>
                         </td>
                         <td className="whitespace-nowrap py-3 text-right text-muted">
                           {formatDate(r.createdAt)}
@@ -286,10 +327,17 @@ export function ReferralsSection({ token }: { token: string }) {
           <li>Self-registration and duplicate accounts are disqualified.</li>
           <li>
             A referral completes when the invitee verifies their account and reaches the
-            required qualifying spend.
+            required qualifying spend on orders or airtime/data.
           </li>
-          <li>Completed rewards are credited to your Pepsa wallet.</li>
+          <li>
+            Rewards are Pepsa Credits (points), not wallet cash. Use them on Pepsa orders and
+            airtime/data — they cannot be withdrawn or transferred to bank.
+          </li>
+          <li>
+            1 credit point equals ₦{rate} at the current program rate.
+          </li>
         </ul>
+        <p className="mt-4 text-xs text-muted">{codeIssueMessage()}</p>
       </Dialog>
     </>
   );

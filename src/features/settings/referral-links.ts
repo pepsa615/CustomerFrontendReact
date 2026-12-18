@@ -4,7 +4,7 @@ export const referralLinks = {
     `${window.location.origin}/auth/sign-up?referral=${encodeURIComponent(code)}`,
   /** Link 2: dedicated invite page with the code in the URL path. */
   invite: (code: string) =>
-    `${window.location.origin}/invite/${encodeURIComponent(code)}`,
+    `${window.location.origin}/auth/invite/${encodeURIComponent(code)}`,
 };
 
 export async function copyText(text: string) {

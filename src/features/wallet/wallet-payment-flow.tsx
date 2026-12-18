@@ -203,6 +203,17 @@ export function WalletPaymentFlow({
           ? phone
           : accountNumber;
       const path = effectiveKind;
+      const creditsToApply =
+        (effectiveKind === 'airtime' || effectiveKind === 'data') &&
+        usePoints &&
+        loyalty.data?.enabled
+          ? Math.min(
+              loyalty.data.points,
+              Math.floor(
+                Number(amount) / Math.max(loyalty.data.pointsToNgnRate ?? 1, 0.0001),
+              ),
+            )
+          : 0;
       return walletApi.purchase(
         token,
         path,
@@ -212,6 +223,7 @@ export function WalletPaymentFlow({
           amount: Number(amount),
           pin,
           saveBeneficiary: save,
+          ...(creditsToApply > 0 ? { creditsPoints: creditsToApply } : {}),
           ...(effectiveKind === 'data' ? { productId } : {}),
           ...(['electricity', 'cable-tv'].includes(path)
             ? {
@@ -227,6 +239,8 @@ export function WalletPaymentFlow({
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ['wallet'] });
       void client.invalidateQueries({ queryKey: ['wallet-transactions'] });
+      void client.invalidateQueries({ queryKey: ['wallet-loyalty'] });
+      void client.invalidateQueries({ queryKey: ['referrals'] });
       onSuccess();
     },
     onError: (e) => setError(e.message),
@@ -286,8 +300,16 @@ export function WalletPaymentFlow({
     setStep('review');
   };
 
+  const rate = Math.max(loyalty.data?.pointsToNgnRate ?? 1, 0.0001);
+  const maxCreditPoints =
+    loyalty.data?.enabled
+      ? Math.min(
+          loyalty.data.points,
+          Math.floor(Number(amount || 0) / rate),
+        )
+      : 0;
   const pointsDiscount =
-    loyalty.data?.enabled && usePoints ? loyalty.data.discountNaira : 0;
+    loyalty.data?.enabled && usePoints ? maxCreditPoints * rate : 0;
   const payable = Math.max(0, Number(amount) - pointsDiscount);
 
   if (step === 'review') {
@@ -326,13 +348,15 @@ export function WalletPaymentFlow({
             </>
           )}
           <Row label="Amount" value={money(amount)} />
-          {loyalty.data?.enabled && effectiveKind === 'airtime' ? (
+          {loyalty.data?.enabled &&
+          maxCreditPoints > 0 &&
+          (effectiveKind === 'airtime' || effectiveKind === 'data') ? (
             <label className="flex items-center justify-between gap-4 py-3">
               <span className="text-muted">
-                {loyalty.data.label} ({loyalty.data.points})
+                {loyalty.data.label} ({maxCreditPoints} pts · not withdrawable)
               </span>
               <span className="flex items-center gap-2 font-medium">
-                {money(loyalty.data.discountNaira)}
+                −{money(maxCreditPoints * rate)}
                 <Checkbox
                   checked={usePoints}
                   onChange={(e) => setUsePoints(e.target.checked)}

@@ -6,23 +6,52 @@ export type ReferralItem = {
   id: string;
   firstName: string;
   status: ReferralStatus;
-  amount: number;
-  progress: { spent: number; required: number };
+  amountPoints: number;
+  amountNgn: number;
+  /** @deprecated prefer amountNgn */
+  amount?: number;
+  progress: { spent: number; required: number } | null;
   createdAt: string;
+};
+export type CreditBalance = {
+  balancePoints: number;
+  heldPoints: number;
+  availablePoints: number;
+  pointsToNgnRate: number;
+  availableNgn: number;
+  currency: string;
+};
+export type ReferralProgramInfo = {
+  enabled: boolean;
+  rewardPoints: number;
+  thresholdNgn: number;
+  pointsToNgnRate: number;
+  spendCapNgn: number | null;
+  spentNgn: number;
+  endsAt: string | null;
 };
 export type ReferralsResponse = {
   referralCode: string;
+  referralLink?: string;
+  credits: CreditBalance;
+  program: ReferralProgramInfo;
   summary: {
     totalReferrals: number;
     pendingReferrals: number;
     activeReferrals: number;
     completedReferrals: number;
-    totalEarnings: number;
+    totalEarningsPoints: number;
+    totalEarningsNgn: number;
     currency: string;
   };
   referrals: ReferralItem[];
   nextCursor: string | null;
 };
+export type ValidateCodeResult =
+  | { valid: true; type: 'user' }
+  | { valid: true; type: 'company'; bonusAmount: number; currency: string }
+  | { valid: false; reason?: string };
+
 const auth = (token:string) => ({ authorization: `Bearer ${token}` });
 export const settingsApi = {
   profile: (token:string) => apiRequest<AccountProfile>('/account/profile', { headers: auth(token) }),
@@ -37,5 +66,7 @@ export const settingsApi = {
     if (cursor) params.set('cursor', cursor);
     return apiRequest<ReferralsResponse>(`/referrals?${params}`, { headers: auth(token) });
   },
+  validateCode: (code: string) =>
+    apiRequest<ValidateCodeResult>(`/referrals/validate/${encodeURIComponent(code)}`),
   deactivate: (token:string, code:string) => apiRequest('/account/deactivation/confirm', { method:'POST', headers:auth(token), body:JSON.stringify({code}) }),
 };
