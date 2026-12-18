@@ -28,11 +28,15 @@ export function WalletWorkspace() {
     queryKey: ['wallet'],
     queryFn: () => walletApi.overview(token),
     enabled: Boolean(token),
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
   });
   const transactions = useQuery({
     queryKey: ['wallet-transactions'],
     queryFn: () => walletApi.transactions(token),
     enabled: Boolean(token),
+    refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
   });
 
   const refresh = () => {
