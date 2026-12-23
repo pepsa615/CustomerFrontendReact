@@ -8,12 +8,13 @@ import {
   nextSetupPath,
   prefersNativeOnboarding,
 } from '../features/identity/registration-flow';
-import { useTransactionReadiness } from '../features/identity/use-transaction-readiness';
+import { useQueryClient } from '@tanstack/react-query';
+import { syncTransactionReadiness } from '../features/identity/use-transaction-readiness';
 
 export function Component() {
   const { session, setSession } = useAuth();
   const navigate = useNavigate();
-  const readiness = useTransactionReadiness(session?.accessToken);
+  const queryClient = useQueryClient();
   const [pin, setPin] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
@@ -45,16 +46,21 @@ export function Component() {
         },
       );
       setSession({ ...session, user: data.user });
-      const fresh = await readiness.refetch();
-      const path =
-        fresh.data && !fresh.data.kycComplete
-          ? '/auth/setup/selfie'
-          : nextSetupPath(data.user, fresh.data ?? {
-              kycComplete: false,
-              phoneVerified: true,
-              pinSet: true,
-              transactionReady: false,
-            });
+      // Patch + refetch readiness before navigating so the wallet gate
+      // cannot bounce back on a cached pinSet:false. Phone + PIN is enough
+      // to proceed; selfie/GPS/consent no longer gate setup.
+      const fresh = await syncTransactionReadiness(queryClient, token, {
+        phoneVerified: true,
+        pinSet: true,
+      });
+      const path = nextSetupPath(
+        data.user,
+        fresh ?? {
+          phoneVerified: true,
+          pinSet: true,
+          transactionReady: false,
+        },
+      );
       navigate(path, { replace: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save PIN');

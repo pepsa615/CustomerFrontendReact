@@ -6,10 +6,13 @@ import { useAuth, type IdentityUser } from '../contexts/auth-context';
 import { AuthStepLayout } from '../features/identity/auth-step-layout';
 import { SegmentedOtpInput } from '../features/identity/segmented-otp-input';
 import { SuccessSheet } from '../features/identity/success-sheet';
+import { useQueryClient } from '@tanstack/react-query';
+import { syncTransactionReadiness } from '../features/identity/use-transaction-readiness';
 
 export function Component() {
   const { session, setSession } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -47,6 +50,10 @@ export function Component() {
         },
       );
       setSession({ ...session!, user: data.user });
+      // Refresh cached readiness so no gate acts on phoneVerified:false.
+      await syncTransactionReadiness(queryClient, token, {
+        phoneVerified: true,
+      });
       setSuccessOpen(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Verification failed');

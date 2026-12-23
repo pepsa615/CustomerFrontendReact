@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   Button,
@@ -10,20 +11,27 @@ import {
 } from '../components/ui';
 import { Page } from '../components/shared/page';
 import { apiRequest } from '../api/client';
-import { useAuth } from '../contexts/auth-context';
+import { useAuth, type IdentityUser } from '../contexts/auth-context';
+import { syncTransactionReadiness } from '../features/identity/use-transaction-readiness';
+
 export function Component() {
-  const { session } = useAuth();
+  const { session, setSession } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [step, setStep] = useState<'phone' | 'otp' | 'pin'>(
     session?.user.phoneVerified ? 'pin' : 'phone',
   );
   const [phone, setPhone] = useState(session?.user.phone ?? '');
   const [code, setCode] = useState('');
   const [message, setMessage] = useState('');
-  const headers = { authorization: `Bearer ${session?.accessToken ?? ''}` };
+  const [submitting, setSubmitting] = useState(false);
+  const token = session?.accessToken ?? '';
+  const headers = { authorization: `Bearer ${token}` };
+
   async function next(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setMessage('');
+    setSubmitting(true);
     try {
       if (step === 'phone') {
         await apiRequest('/account/phone', {
@@ -33,27 +41,59 @@ export function Component() {
         });
         setStep('otp');
       } else if (step === 'otp') {
-        await apiRequest('/account/phone/verify-otp', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ code }),
+        const data = await apiRequest<{ user?: IdentityUser }>(
+          '/account/phone/verify-otp',
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ code }),
+          },
+        );
+        if (session) {
+          setSession({
+            ...session,
+            user: data.user ?? {
+              ...session.user,
+              phone,
+              phoneVerified: true,
+            },
+          });
+        }
+        // Refresh cached readiness before moving on so the wallet gate
+        // cannot bounce back on a stale phoneVerified:false.
+        await syncTransactionReadiness(queryClient, token, {
+          phoneVerified: true,
         });
         setStep('pin');
       } else {
-        const data = new FormData(event.currentTarget);
-        await apiRequest('/account/transaction-pin', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            pin: data.get('pin'),
-            confirmPin: data.get('confirmPin'),
-          }),
+        const form = new FormData(event.currentTarget);
+        const data = await apiRequest<{ user?: IdentityUser }>(
+          '/account/transaction-pin',
+          {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              pin: form.get('pin'),
+              confirmPin: form.get('confirmPin'),
+            }),
+          },
+        );
+        if (session && data.user) {
+          setSession({ ...session, user: data.user });
+        }
+        // Patch + refetch readiness and await it before navigating, so the
+        // wallet gate never sees the cached pinSet:false and bounces back.
+        await syncTransactionReadiness(queryClient, token, {
+          phoneVerified: true,
+          pinSet: true,
         });
         setMessage('Transaction setup complete.');
         window.setTimeout(() => navigate('/app/wallet'), 700);
       }
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : 'Could not continue');
+    } finally {
+      setSubmitting(false);
     }
   }
   return (
@@ -99,7 +139,9 @@ export function Component() {
             </FormField>
           </>
         ) : null}
-        <Button type="submit">Continue</Button>
+        <Button type="submit" loading={submitting}>
+          Continue
+        </Button>
       </form>
     </Page>
   );

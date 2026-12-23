@@ -1,4 +1,7 @@
 import { apiRequest } from '../../api/client';
+import type { TransactionReadiness } from '../identity/registration-flow';
+
+export type { TransactionReadiness };
 
 export type WalletOverview = {
   id: string;
@@ -43,12 +46,6 @@ export type Bank = {
   code?: string;
   name?: string;
   attributes?: { nipCode?: string; name?: string };
-};
-export type TransactionReadiness = {
-  kycComplete: boolean;
-  phoneVerified: boolean;
-  pinSet: boolean;
-  transactionReady: boolean;
 };
 export type WalletLoyalty = {
   enabled: boolean;

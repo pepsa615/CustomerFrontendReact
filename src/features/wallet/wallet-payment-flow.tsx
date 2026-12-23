@@ -6,6 +6,13 @@ import { walletApi, type WalletOverview } from './api';
 import type { PaymentKind } from './wallet-types';
 import { money } from './wallet-format';
 import { useTransactionGate } from './use-transaction-gate';
+import {
+  MAX_NARRATION_LENGTH,
+  narrationPayload,
+  narrationValue,
+  resolveErrorMessage,
+  transferValidationMessage,
+} from './transfer-form';
 import { WalletFlowHeader } from './components/wallet-flow-header';
 import { WalletPickerSheet } from './components/wallet-picker-sheet';
 import { WalletPayBar } from './components/wallet-pay-bar';
@@ -47,7 +54,7 @@ export function WalletPaymentFlow({
   onSuccess: () => void;
   preset?: Preset;
 }) {
-  useTransactionGate(token, true);
+  const readiness = useTransactionGate(token, true);
   const client = useQueryClient();
   const [step, setStep] = useState<'form' | 'review'>(
     preset?.validationReference ? 'review' : 'form',
@@ -63,6 +70,8 @@ export function WalletPaymentFlow({
   const [provider, setProvider] = useState(preset?.billerId ?? '');
   const [providerName, setProviderName] = useState(preset?.billerName ?? '');
   const [amount, setAmount] = useState(preset?.amount ?? '');
+  const [narration, setNarration] = useState('');
+  const [resolveError, setResolveError] = useState('');
   const [pin, setPin] = useState('');
   const [nin, setNin] = useState('');
   const [save, setSave] = useState(false);
@@ -130,6 +139,16 @@ export function WalletPaymentFlow({
 
   const detectedProvider = providerName || network.data?.network || '';
 
+  // Phone + NIN is enough to transact. When the backend reports
+  // ninVerified:false, collect the NIN here for either scope; on the legacy
+  // shape (no ninVerified) keep the old external-only capture.
+  const needsNin =
+    kind === 'transfer' &&
+    (readiness.data?.ninVerified === false ||
+      (readiness.data?.ninVerified === undefined &&
+        scope === 'external' &&
+        !wallet.hasNin));
+
   useEffect(() => {
     if (
       kind !== 'transfer' ||
@@ -154,8 +173,13 @@ export function WalletPaymentFlow({
         .then((r) => {
           setAccountName(r.accountName);
           setBankName(r.bankName);
+          setResolveError('');
         })
-        .catch(() => setAccountName(''));
+        .catch((cause: unknown) => {
+          if (abort.current?.signal.aborted) return;
+          setAccountName('');
+          setResolveError(resolveErrorMessage(cause));
+        });
     }, 350);
     return () => window.clearTimeout(timer);
   }, [accountNumber, bankCode, kind, scope, token]);
@@ -180,7 +204,7 @@ export function WalletPaymentFlow({
       setError('');
       const key = crypto.randomUUID();
       if (kind === 'transfer') {
-        if (scope === 'external' && !wallet.hasNin) {
+        if (needsNin) {
           await walletApi.saveNin(token, nin);
         }
         return walletApi.transfer(
@@ -194,6 +218,8 @@ export function WalletPaymentFlow({
             amount: Number(amount),
             pin,
             saveBeneficiary: save,
+            // Optional; omitted entirely when blank ("" is rejected).
+            ...narrationPayload(narration),
           },
           key,
         );
@@ -258,43 +284,61 @@ export function WalletPaymentFlow({
     [banks.data],
   );
 
-  const canContinue = () => {
+  const validationMessage = (): string | null => {
     if (kind === 'transfer') {
-      return (
-        accountNumber.length === 10 &&
-        Boolean(accountName) &&
-        Number(amount) > 0 &&
-        (scope === 'internal' || Boolean(bankCode))
-      );
+      return transferValidationMessage({
+        scope,
+        accountNumber,
+        accountName,
+        amount,
+        bankCode,
+        resolveError,
+        needsNin,
+        nin,
+      });
     }
-    if (effectiveKind === 'airtime') {
-      return /^0\d{10}$/.test(phone) && Number(amount) > 0;
-    }
-    if (effectiveKind === 'data') {
-      return (
-        /^0\d{10}$/.test(phone) && Boolean(productId) && Number(amount) > 0
-      );
+    if (effectiveKind === 'airtime' || effectiveKind === 'data') {
+      if (!/^0\d{10}$/.test(phone)) {
+        return 'Enter a valid 11-digit phone number to continue.';
+      }
+      if (effectiveKind === 'data' && !productId) {
+        return 'Select a data plan to continue.';
+      }
+      if (!(Number(amount) > 0)) {
+        return 'Enter an amount greater than zero to continue.';
+      }
+      return null;
     }
     if (['electricity', 'cable-tv'].includes(effectiveKind)) {
-      return (
-        Boolean(provider || bankCode) && accountNumber && Number(amount) > 0
-      );
+      if (!provider && !bankCode) return 'Select a provider to continue.';
+      if (!accountNumber) {
+        return effectiveKind === 'electricity'
+          ? 'Enter the account number to continue.'
+          : 'Enter the smart card number to continue.';
+      }
+      if (!(Number(amount) > 0)) {
+        return 'Enter an amount greater than zero to continue.';
+      }
+      return null;
     }
-    return false;
+    return 'Complete all required fields to continue.';
   };
+
+  const canContinue = () => validationMessage() === null;
 
   const goReview = () => {
     setError('');
+    const message = validationMessage();
+    if (message) {
+      setError(message);
+      return;
+    }
     if (['electricity', 'cable-tv'].includes(effectiveKind)) {
       if (validationReference) {
         setStep('review');
         return;
       }
       validateBill.mutate();
-      return;
-    }
-    if (!canContinue()) {
-      setError('Complete all required fields to continue.');
       return;
     }
     setStep('review');
@@ -348,6 +392,13 @@ export function WalletPaymentFlow({
             </>
           )}
           <Row label="Amount" value={money(amount)} />
+          {kind === 'transfer' && narrationValue(narration) ? (
+            <Row
+              label="Narration"
+              value={narrationValue(narration) as string}
+              capitalize={false}
+            />
+          ) : null}
           {loyalty.data?.enabled &&
           maxCreditPoints > 0 &&
           (effectiveKind === 'airtime' || effectiveKind === 'data') ? (
@@ -447,6 +498,7 @@ export function WalletPaymentFlow({
               onChange={(value) => {
                 setScope(value as 'internal' | 'external');
                 setAccountName('');
+                setResolveError('');
               }}
               items={[
                 { value: 'internal', label: 'Pepsa' },
@@ -462,6 +514,7 @@ export function WalletPaymentFlow({
                   setBankCode(item.bankCode ?? '');
                   setBankName(item.bankName);
                   setAccountName(item.accountName);
+                  setResolveError('');
                 }}
               />
             ) : null}
@@ -479,7 +532,7 @@ export function WalletPaymentFlow({
                 </button>
               </FormField>
             ) : null}
-            <FormField label="Account number">
+            <FormField label="Account number" error={resolveError || undefined}>
               <Input
                 inputMode="numeric"
                 maxLength={10}
@@ -487,6 +540,7 @@ export function WalletPaymentFlow({
                 onChange={(e) => {
                   setAccountNumber(e.target.value.replace(/\D/g, ''));
                   setAccountName('');
+                  setResolveError('');
                 }}
                 placeholder="10 digit account number"
               />
@@ -618,7 +672,23 @@ export function WalletPaymentFlow({
           </FormField>
         ) : null}
 
-        {kind === 'transfer' && scope === 'external' && !wallet.hasNin ? (
+        {kind === 'transfer' ? (
+          <FormField
+            label="Narration (optional)"
+            hint={`Up to ${MAX_NARRATION_LENGTH} characters`}
+          >
+            <Input
+              value={narration}
+              maxLength={MAX_NARRATION_LENGTH}
+              onChange={(e) =>
+                setNarration(e.target.value.slice(0, MAX_NARRATION_LENGTH))
+              }
+              placeholder="What is this transfer for?"
+            />
+          </FormField>
+        ) : null}
+
+        {needsNin ? (
           <FormField label="National Identification Number">
             <Input
               type="password"
@@ -631,14 +701,16 @@ export function WalletPaymentFlow({
         ) : null}
 
         {error ? <Alert tone="danger">{error}</Alert> : null}
-        <p className="text-sm text-muted">
-          <Link
-            className="font-semibold text-primary underline"
-            to="/app/security/transaction"
-          >
-            Set up your transaction PIN
-          </Link>
-        </p>
+        {readiness.data && !readiness.data.pinSet ? (
+          <p className="text-sm text-muted">
+            <Link
+              className="font-semibold text-primary underline"
+              to="/app/security/transaction"
+            >
+              Set up your transaction PIN
+            </Link>
+          </p>
+        ) : null}
         <WalletPayBar
           type="submit"
           label={
@@ -647,7 +719,12 @@ export function WalletPaymentFlow({
               : 'Continue'
           }
           loading={validateBill.isPending}
-          disabled={!canContinue()}
+          // Keep Continue tappable for transfers/top-ups so goReview can
+          // name the missing field instead of silently disabling the button.
+          disabled={
+            ['electricity', 'cable-tv'].includes(effectiveKind) &&
+            !canContinue()
+          }
         />
       </form>
 
@@ -661,6 +738,7 @@ export function WalletPaymentFlow({
           setBankCode(id);
           setBankName(bank?.label ?? '');
           setAccountName('');
+          setResolveError('');
         }}
         onClose={() => setBankPicker(false)}
       />
@@ -698,11 +776,23 @@ export function WalletPaymentFlow({
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({
+  label,
+  value,
+  capitalize = true,
+}: {
+  label: string;
+  value: string;
+  capitalize?: boolean;
+}) {
   return (
     <div className="flex items-center justify-between gap-4 py-3">
       <dt className="text-muted">{label}</dt>
-      <dd className="text-right font-medium capitalize">{value}</dd>
+      <dd
+        className={`text-right font-medium break-words ${capitalize ? 'capitalize' : ''}`}
+      >
+        {value}
+      </dd>
     </div>
   );
 }
