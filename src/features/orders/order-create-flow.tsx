@@ -25,10 +25,12 @@ import { walletApi } from '../wallet/api';
 import {
   formatMoney,
   orderApi,
+  type InterstateServiceType,
   type Order,
   type QuickQuoteInput,
   type QuoteInput,
 } from './api';
+import { InterstateServiceTypeSelector } from './interstate-service-type';
 import { OrderFlowHeader } from './components/order-flow-header';
 
 const fallbackOptions: {
@@ -105,6 +107,13 @@ export function OrderCreateFlow({
     rate: number;
   } | null>(null);
   const [quotedSignature, setQuotedSignature] = useState('');
+  const [interstateServiceType, setInterstateServiceType] =
+    useState<InterstateServiceType>(
+      initialRoute?.interstateServiceType ?? 'standard_package',
+    );
+  const [quotedInterstateServiceType, setQuotedInterstateServiceType] =
+    useState<InterstateServiceType>();
+  const [serviceTypeError, setServiceTypeError] = useState('');
   const [quick, setQuick] = useState<QuickQuoteInput>({
     mobilityMethod: initialRoute?.mobilityMethod ?? 'motorcycle',
     pickup: { ...blankPlace, ...initialRoute?.pickup },
@@ -188,8 +197,21 @@ export function OrderCreateFlow({
     terms &&
     (!date || time) &&
     (interstate || quick.mobilityMethod);
-  const quoteSignature = JSON.stringify({ quick, date, time, returnOrder });
+  const quoteSignature = JSON.stringify({
+    quick,
+    date,
+    time,
+    returnOrder,
+    interstateServiceType: interstate ? interstateServiceType : undefined,
+  });
   const quoteIsCurrent = Boolean(order && quotedSignature === quoteSignature);
+  // A quoted interstate order is only confirmable at the service type it was
+  // priced for; changing the selection makes the old amount stale.
+  const interstateQuoteStale = Boolean(
+    order &&
+      details.deliveryType === 'interstate' &&
+      quotedInterstateServiceType !== interstateServiceType,
+  );
   const chooseAddress = (
     kind: 'pickup' | 'delivery',
     address: {
@@ -213,13 +235,68 @@ export function OrderCreateFlow({
       },
     }));
   };
+  function chooseInterstateServiceType(next: InterstateServiceType) {
+    setInterstateServiceType(next);
+    setServiceTypeError('');
+    setDetails((current) => ({ ...current, interstateServiceType: next }));
+  }
+  function handleQuoteError(cause: unknown, fallback: string) {
+    // An unoffered lane/service combination is recoverable in place: show
+    // the backend's specific message beside the selector and let the user
+    // pick another type instead of dead-ending or silently switching.
+    if (cause instanceof ApiError && cause.code === 'DELIVERY_OPTION_UNAVAILABLE') {
+      setServiceTypeError(cause.message);
+      setError('');
+      return;
+    }
+    setServiceTypeError('');
+    setError(cause instanceof Error ? cause.message : fallback);
+  }
+  async function quoteInterstate(serviceType: InterstateServiceType) {
+    const quoted = await orderApi.quote(token, {
+      ...details,
+      deliveryType: 'interstate',
+      mobilityMethod: undefined,
+      interstateServiceType: serviceType,
+      scheduledAt:
+        date && time ? new Date(`${date}T${time}`).toISOString() : undefined,
+      returnOrder,
+      termsAccepted: true,
+      packageImageAssetId: quick.packageImageAssetId,
+    });
+    setOrder(quoted);
+    setQuotedInterstateServiceType(
+      quoted.interstateServiceType ?? serviceType,
+    );
+    setDetails((current) => ({
+      ...current,
+      deliveryType: 'interstate',
+      interstateServiceType: serviceType,
+    }));
+    return quoted;
+  }
+  async function requoteInterstate(next: InterstateServiceType) {
+    chooseInterstateServiceType(next);
+    if (next === quotedInterstateServiceType) return;
+    setBusy(true);
+    setError('');
+    try {
+      await quoteInterstate(next);
+    } catch (cause) {
+      handleQuoteError(cause, 'Could not get an updated quote');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function getQuote() {
     setBusy(true);
     setError('');
+    setServiceTypeError('');
     try {
       const payload: QuickQuoteInput = {
         ...quick,
         mobilityMethod: interstate ? undefined : quick.mobilityMethod,
+        interstateServiceType: interstate ? interstateServiceType : undefined,
         returnOrder,
         termsAccepted: true,
         scheduledAt:
@@ -230,6 +307,7 @@ export function OrderCreateFlow({
           ...current,
           deliveryType: 'interstate',
           mobilityMethod: undefined,
+          interstateServiceType,
           pickup: { ...current.pickup, ...payload.pickup },
           delivery: { ...current.delivery, ...payload.delivery },
           parcel: { ...current.parcel, category: payload.parcel.category },
@@ -244,14 +322,13 @@ export function OrderCreateFlow({
         ...current,
         deliveryType: quoted.deliveryType,
         mobilityMethod: quoted.mobilityMethod,
+        interstateServiceType: undefined,
         pickup: { ...current.pickup, ...payload.pickup },
         delivery: { ...current.delivery, ...payload.delivery },
         parcel: { ...current.parcel, category: payload.parcel.category },
       }));
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : 'Could not get a quote',
-      );
+      handleQuoteError(cause, 'Could not get a quote');
     } finally {
       setBusy(false);
     }
@@ -259,17 +336,15 @@ export function OrderCreateFlow({
   async function saveDetails() {
     setBusy(true);
     setError('');
+    setServiceTypeError('');
     try {
-      if (!order && details.deliveryType === 'interstate') {
-        const quoted = await orderApi.quote(token, {
-          ...details,
-          scheduledAt:
-            date && time ? new Date(`${date}T${time}`).toISOString() : undefined,
-          returnOrder,
-          termsAccepted: true,
-          packageImageAssetId: quick.packageImageAssetId,
-        });
-        setOrder(quoted);
+      // No quote yet, or the service type changed since the quote: price a
+      // fresh quote for the selected type rather than confirming the old one.
+      if (
+        details.deliveryType === 'interstate' &&
+        (!order || quotedInterstateServiceType !== interstateServiceType)
+      ) {
+        await quoteInterstate(interstateServiceType);
         setStep(4);
         return;
       }
@@ -287,15 +362,16 @@ export function OrderCreateFlow({
         pickup: details.pickup,
         delivery: details.delivery,
         parcel,
+        ...(details.deliveryType === 'interstate'
+          ? { interstateServiceType }
+          : {}),
         pickupLandmark: details.pickup.landmark,
         deliveryLandmark: details.delivery.landmark,
       });
       setOrder(updated);
       setStep(4);
     } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : 'Could not save item details',
-      );
+      handleQuoteError(cause, 'Could not save item details');
     } finally {
       setBusy(false);
     }
@@ -440,10 +516,17 @@ export function OrderCreateFlow({
             </FormField>
           </div>
           {interstate ? (
-            <Alert>
-              Interstate delivery detected. Add the item information before
-              receiving your quote.
-            </Alert>
+            <>
+              <Alert>
+                Interstate delivery detected. Add the item information before
+                receiving your quote.
+              </Alert>
+              <InterstateServiceTypeSelector
+                value={interstateServiceType}
+                onChange={chooseInterstateServiceType}
+                error={serviceTypeError}
+              />
+            </>
           ) : selected.pickup && selected.delivery && quick.parcel.category ? (
             <VehiclePicker
               value={quick.mobilityMethod ?? ''}
@@ -548,6 +631,13 @@ export function OrderCreateFlow({
             />
           </FormField>
           {details.deliveryType === 'interstate' ? (
+            <InterstateServiceTypeSelector
+              value={interstateServiceType}
+              onChange={chooseInterstateServiceType}
+              error={serviceTypeError}
+            />
+          ) : null}
+          {details.deliveryType === 'interstate' ? (
             <FormField label="Dimension (L × W × H)" required>
               <Input
                 value={`${details.parcel.dimensionsCm?.length ?? ''} x ${details.parcel.dimensionsCm?.width ?? ''} x ${details.parcel.dimensionsCm?.height ?? ''}`}
@@ -627,6 +717,13 @@ export function OrderCreateFlow({
         <Summary
           order={order}
           details={details}
+          interstateServiceType={interstateServiceType}
+          onInterstateServiceTypeChange={(next) =>
+            void requoteInterstate(next)
+          }
+          serviceTypeError={serviceTypeError}
+          quoteStale={interstateQuoteStale}
+          busy={busy}
           onBack={() => setStep(3)}
           onSubmit={() =>
             order.orderKind === 'LARGE_COURIER'
@@ -909,11 +1006,21 @@ function ActionRow({
 function Summary({
   order,
   details,
+  interstateServiceType,
+  onInterstateServiceTypeChange,
+  serviceTypeError,
+  quoteStale,
+  busy,
   onBack,
   onSubmit,
 }: {
   order: Order;
   details: QuoteInput;
+  interstateServiceType: InterstateServiceType;
+  onInterstateServiceTypeChange: (value: InterstateServiceType) => void;
+  serviceTypeError: string;
+  quoteStale: boolean;
+  busy: boolean;
   onBack: () => void;
   onSubmit: () => void;
 }) {
@@ -968,6 +1075,21 @@ function Summary({
           {details.delivery.contact.name} · {details.delivery.contact.phone}
         </p>
       </div>
+      {details.deliveryType === 'interstate' ? (
+        <InterstateServiceTypeSelector
+          value={interstateServiceType}
+          onChange={onInterstateServiceTypeChange}
+          error={serviceTypeError}
+          disabled={busy}
+        />
+      ) : null}
+      {quoteStale ? (
+        <Alert>
+          {busy
+            ? 'Service type changed. Getting an updated quote…'
+            : 'Choose an available service type to get an updated quote before continuing. The previous amount no longer applies.'}
+        </Alert>
+      ) : null}
       {large ? (
         <Alert>
           This parcel is above 100 kg. It has been saved as a Large Courier
@@ -977,10 +1099,17 @@ function Summary({
       ) : (
         <div className="flex justify-between text-lg">
           <b>Delivery Fee</b>
-          <b className="text-primary">{formatMoney(order.amount)}</b>
+          <b className="text-primary">
+            {quoteStale ? '—' : formatMoney(order.amount)}
+          </b>
         </div>
       )}
-      <ActionRow back={onBack} next={onSubmit} />
+      <ActionRow
+        back={onBack}
+        next={onSubmit}
+        disabled={quoteStale || busy}
+        loading={busy}
+      />
     </Card>
   );
 }

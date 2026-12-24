@@ -13,12 +13,15 @@ export type OrderStatus =
   | 'CANCELLATION_PROCESSING'
   | 'CANCELLED'
   | 'FAILED';
+export type InterstateServiceType =
+  'standard_package' | 'standard_express' | 'prime_package' | 'prime_express';
 export type Order = {
   id: string;
   status: OrderStatus;
   paymentStatus: string;
   deliveryType: string;
   mobilityMethod?: string;
+  interstateServiceType?: InterstateServiceType;
   orderKind: 'STANDARD' | 'LARGE_COURIER';
   pickup: Address;
   delivery: Address;
@@ -53,6 +56,8 @@ export type Address = {
 export type QuoteInput = {
   deliveryType: string;
   mobilityMethod?: string;
+  /** Interstate only; omitted for last-mile orders. */
+  interstateServiceType?: InterstateServiceType;
   pickup: ProviderAddress;
   delivery: ProviderAddress;
   parcel: {
@@ -73,6 +78,8 @@ export type QuickQuoteInput = {
   /** @deprecated Delivery type is inferred by the server. */
   deliveryType?: string;
   mobilityMethod?: string;
+  /** Interstate only; omitted for last-mile orders. */
+  interstateServiceType?: InterstateServiceType;
   pickup: {
     placeId?: string;
     address: string;
@@ -96,7 +103,7 @@ export type QuickQuoteInput = {
   packageImageAssetId?: string;
 };
 export type OrderDetailsPatch = Partial<
-  Pick<QuoteInput, 'pickup' | 'delivery' | 'parcel'>
+  Pick<QuoteInput, 'pickup' | 'delivery' | 'parcel' | 'interstateServiceType'>
 > & { pickupLandmark?: string; deliveryLandmark?: string };
 type ProviderAddress = {
   placeId?: string;
